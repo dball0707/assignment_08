@@ -36,30 +36,35 @@ from .settings import (  # noqa: F401  (OTHER: the baseline never uses it — ye
     OTHER,
 )
 
+NEAR_RADIUS_KM = 2.5      # km: close enough to call "near" home or work
+COMMUTE_DETOUR_KM = 1.5   # km: max detour to still count as on the way
 WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
 WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
 EVENING_ENDS_BY = 19.5    # hour: weekday visits before this are the commute home
 
 
 def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
-    """`visits` (from add_features) with a new `reason` column: one of the five
-    reasons in settings.REASONS for every row.
-
-    A new DataFrame, same rows in the same order; `visits` is not changed.
-
-    The baseline: `np.select` checks the conditions in order and gives each row
-    the reason of the first one that is true, or the default. Improve it.
-    """
+    """`visits` (from add_features) with a new `reason` column."""
     result = visits.copy()
     weekday = result["weekday"]
+    has_work = result["has_work"]
     hour = result["hour"]
+    d_home = result["d_home"]
+    d_work = result["d_work"]
+    detour = result["detour"]
+
+    morning = hour < WORK_STARTS_BY
+    midday = (hour >= WORK_STARTS_BY) & (hour < WORK_ENDS_BY)
+    evening = (hour >= WORK_ENDS_BY) & (hour < EVENING_ENDS_BY)
+
     result["reason"] = np.select(
         [
-            weekday & (hour < WORK_STARTS_BY),
-            weekday & (hour < WORK_ENDS_BY),
-            weekday & (hour < EVENING_ENDS_BY),
+            weekday & has_work & morning & (detour <= COMMUTE_DETOUR_KM),
+            weekday & has_work & midday & (d_work <= NEAR_RADIUS_KM),
+            weekday & has_work & evening & (detour <= COMMUTE_DETOUR_KM),
+            d_home <= NEAR_RADIUS_KM,
         ],
-        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
-        default=NEAR_HOME,
+        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME, NEAR_HOME],
+        default=OTHER,
     )
     return result
